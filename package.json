@@ -53,5 +53,9 @@
   "homepage": "https://github.com/doudegua/dsh-parallel-session#readme",
   "bugs": {
     "url": "https://github.com/doudegua/dsh-parallel-session/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0",
+    "node": ">=22.0.0"
   }
 }

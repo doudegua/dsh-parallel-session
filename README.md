@@ -55,7 +55,62 @@ dsh plugin --profile desktop add github:doudegua/dsh-parallel-session
 
 ## 兼容性与风险
 
-- 基于 **DSH 0.2.2-rc.1** 的宿主服务实现（`sessionController` / `permissionPresets` / `sessionTitle` / `workspaceRegistry` / `sandboxPolicy` 等），**不是公开 SDK**，大版本升级后可能失效；升级 DSH 后请先跑 `bash scripts/build.sh` 的自检，再在真实会话里冒烟一次。
+### 版本声明（fail-fast，不静默坏掉）
+
+`package.json` 里声明了：
+
+```json
+"engines": {
+  "dsh": ">=0.2.2-rc.1 <0.3.0-0",
+  "node": ">=22.0.0"
+}
+```
+
+DSH 的兼容性预检（`dsh-app-boot`）**不 import 插件代码**，只读 manifest：
+
+- 有 `engines.dsh` 时以它为准（忽略 `peerDependencies`）；匹配失败会把这一行 **disable 掉**并在启动输出
+  `disabling profile plugin ... incompatible with dsh <version>: requirements {...}`；
+- 没有 `engines.dsh` 时退而检查 `peerDependencies` 里所有 `@deepseek-ai/dsh*` 的版本范围；
+- 版本匹配是唯一能写进声明里的保护。**宿主内部服务 API 的变化（我们依赖的 `sessionController` / `permissionPresets` / `sessionTitle` / `workspaceRegistry` / `sandboxPolicy`）声明层面检测不到**，所以每升一次 DSH 仍要做一次真机冒烟。
+
+这是有意为之：被 disable 远比“看起来加载了、实际半坏”安全。确认新版本没问题后，可以更新这里的范围并发新版本；临时放行用（注意官方风险提示，只对**精确版本**生效）：
+
+```bash
+# 查看现有豁免
+dsh plugin --profile desktop version-exemptions
+
+# 临时放行一个精确的 package@version（会写 profile 的 compatibility.json）
+dsh plugin --profile desktop allow-version dsh-parallel-session@0.1.0 \
+  --dsh-version <当前精确 DSH 版本> --accept-risk
+```
+
+### Node 版本
+
+- 插件**零运行时依赖**：host 只用 `node:` 内置模块，client 只 `require('react')`；没有 native addon、没有按 Node ABI 编译的包，所以 DSH 随附 Node 版本变化不会造成 `NODE_MODULE_VERSION` 之类的崩溃。
+- `engines.node` 只约束开发/构建侧（`scripts/build.sh` 需要 Node 22+）；仓库 CI 在 **Node 22 和 24** 两条线上跑同一套自检，Node 版本漂移会在 PR 阶段暴露。
+- 宿主侧代码不用 Node 新版本独有 API（`zstd` 等只出现在我们本地排查用的脚本里，不在插件里）。
+
+### 升级 DSH 后的检查清单
+
+```bash
+cd /path/to/dsh-parallel-session
+bash scripts/upgrade-check.sh   # 一条命令：版本 + 构建自检 + profile 豁免状态
+```
+
+然后：
+
+1. 重启 DSH，或在插件页把 `dsh-parallel-session` 关掉再打开（HMR 热加载）；
+2. 新会话里调用一次 `spawn_parallel_session(start=false)` 冒烟；
+3. 若启动日志出现 `disabling profile plugin ... incompatible ...`：先升级插件；确有需要才用上面的 `allow-version` 临时放行。
+
+手上的排查工具（本机已有，不随插件发布）：
+
+- `python3 ~/Workspace/dsh-doctor.py`：版本 / feed 最新版 / profile 插件加载（在临时 `DSH_HOME` 里跑 `dsh --profile <p> --dump-config`，看 `skipping profile bundle`）/ 会话体积完整性 / 崩溃记录；
+- `plugin_manager` 工具（本会话可用）：`list_version_exemptions` / `set_version_exemption`，以及 `list_plugins` / `list_bundles` 看 row 是否 active；
+- `dsh-super-injector`（工作区里的插件注入器）：运行时注入 + 快速卸载/回滚，适合开发期，但它绕过了官方兼容预检，不建议当作生产兜底。
+
+### 其他安全项
+
 - 权限收敛依赖宿主挂载 `permissionPresets`；缺失时插件会 **fail-closed** 拒绝创建，而不是退回不安全默认值。
 - 插件不读取、不写入任何外部凭据；调试日志只记会话 id/模型/权限等元数据，不记用户内容。
 

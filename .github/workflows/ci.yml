@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 插件零依赖、只用 node: 内置模块；在 Node 22 / 24 两条运行时上验证构建与自检，
+        # 提前暴露 Node 版本漂移（历史上 DSH 更新曾改变随附 Node 版本）。
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Build and self-check
+        run: bash scripts/build.sh
